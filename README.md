@@ -28,7 +28,7 @@ macOS 14 or later. Mac only: iOS doesn't let apps start programs.
 SwiftPM (`Package.swift`):
 
 ```swift
-.package(url: "https://github.com/matguitarist/ProcessKit", from: "0.1.0"),
+.package(url: "https://github.com/matguitarist/ProcessKit", from: "0.3.0"),
 // in the target that runs commands:
 .product(name: "ProcessKit", package: "ProcessKit"),
 ```
@@ -39,7 +39,7 @@ XcodeGen (`project.yml`):
 packages:
   ProcessKit:
     url: https://github.com/matguitarist/ProcessKit
-    from: 0.1.0
+    from: 0.3.0
 targets:
   App:
     dependencies:
