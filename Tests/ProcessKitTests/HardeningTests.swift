@@ -55,3 +55,15 @@ import Testing
         #expect(try String(contentsOf: log, encoding: .utf8) == "out one\nerr\nout two\n")
     }
 }
+
+@Suite struct LinesDestinationTests {
+    @Test func linesRefusesAStdoutItCannotRead() async throws {
+        for destination in [Shell.Destination.discard, .file(FileManager.default.temporaryDirectory.appending(path: "never-\(UUID().uuidString)"))] {
+            var count = 0
+            await #expect(throws: ShellError.couldNotStart("/bin/echo", code: EINVAL)) {
+                for try await _ in Shell.lines("/bin/echo", ["hi"], options: Shell.Options(stdout: destination)) { count += 1 }
+            }
+            #expect(count == 0)
+        }
+    }
+}

@@ -76,8 +76,14 @@ public enum Shell {
     /// a progress). Ending the loop early or cancelling its task stops the command. The stream finishes
     /// when the command ends well, and throws `ShellError.failed` when it ends with another status
     /// (the error carries the end of stderr, unless stderr is `.merged`). stdout isn't kept in memory.
+    /// stdout must be `.capture` (the default): with `.discard` or `.file` there would be no line to give, so
+    /// the stream throws `ShellError.couldNotStart(tool, code: EINVAL)` and nothing runs.
     public static func lines(_ tool: String, _ arguments: [String] = [], options: Options = Options()) -> AsyncThrowingStream<String, any Error> {
         AsyncThrowingStream { continuation in
+            if !readsStdout(options) {
+                continuation.finish(throwing: ShellError.couldNotStart(tool, code: EINVAL))
+                return
+            }
             let stop = CancelFlag()
             continuation.onTermination = { _ in stop.cancel() }
             var streaming = options
@@ -103,6 +109,14 @@ public enum Shell {
                     continuation.finish(throwing: error)
                 }
             }
+        }
+    }
+
+    /// `lines` reads stdout's pipe: a stdout sent to a file or /dev/null would give no line at all.
+    private static func readsStdout(_ options: Options) -> Bool {
+        switch options.stdout {
+        case .capture, .merged: true
+        case .discard, .file: false
         }
     }
 

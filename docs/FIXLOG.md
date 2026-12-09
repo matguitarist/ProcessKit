@@ -1,5 +1,13 @@
 # Fix log
 
+## 2026-12-09 Shell.lines gave no line with stdout sent to a file
+
+Symptom: `Shell.lines(tool, options: Options(stdout: .file(log)))` (or `.discard`) finished at once with no line,
+as if the command had printed nothing.
+Cause: `lines` reads stdout's pipe, and a file or /dev/null destination means there is no pipe.
+Fix: `Shell.lines` throws `ShellError.couldNotStart(tool, code: EINVAL)` before starting the command.
+Rule: Refuse an option combination that can only produce a silent empty result; never return "nothing" for "can't".
+
 ## 2026-12-09 stdout and stderr to the same file overwrote each other
 
 Symptom: `Options(stdout: .file(log), stderr: .file(log))` left a log where error lines had overwritten the start

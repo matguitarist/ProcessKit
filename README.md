@@ -150,7 +150,8 @@ for try await line in Shell.lines("/usr/bin/ssh", arguments, options: Shell.Opti
 }
 ```
 
-Leaving the loop or cancelling the task stops the command (with `.open`, stdin closes first, so ssh's remote side
+stdout must stay `.capture`: with `.file` or `.discard` there is no line to give, so the stream throws
+`ShellError.couldNotStart(tool, code: EINVAL)` and nothing runs. Leaving the loop or cancelling the task stops the command (with `.open`, stdin closes first, so ssh's remote side
 ends too). The stream finishes when the command ends well and throws `ShellError.failed` otherwise. stdout isn't
 kept in memory.
 
