@@ -42,3 +42,16 @@ import Testing
         #expect(output.message.hasSuffix("the real error"))
     }
 }
+
+@Suite struct SameFileTests {
+    @Test func stdoutAndStderrToTheSameFileKeepBoth() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = folder.appending(path: "log.txt")
+        // The same file named two ways.
+        let other = URL(fileURLWithPath: folder.path + "/./log.txt")
+        let options = Shell.Options(stdout: .file(log), stderr: .file(other))
+        try await Shell.run("/bin/sh", ["-c", "echo out one; echo err >&2; echo out two"], options: options).check()
+        #expect(try String(contentsOf: log, encoding: .utf8) == "out one\nerr\nout two\n")
+    }
+}

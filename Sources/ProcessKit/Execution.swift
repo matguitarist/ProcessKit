@@ -98,7 +98,12 @@ struct Execution {
         case .discard:
             posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
         case .file(let file):
-            posix_spawn_file_actions_addopen(&actions, 2, file.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+            if case .file(let out) = options.stdout, Self.sameFile(out, file) {
+                // Opened twice, each would empty the file and write from its own offset over the other.
+                posix_spawn_file_actions_adddup2(&actions, 1, 2)
+            } else {
+                posix_spawn_file_actions_addopen(&actions, 2, file.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+            }
         }
         if let directory = options.directory {
             posix_spawn_file_actions_addchdir_np(&actions, directory.path)
@@ -338,6 +343,12 @@ struct Execution {
             statusUnknown: statusUnknown
         )
         return (output, stopReason)
+    }
+
+    /// Whether two file URLs name the same file, through `.`, `..` and symbolic links.
+    static func sameFile(_ a: URL, _ b: URL) -> Bool {
+        func key(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
+        return key(a) == key(b)
     }
 
     // MARK: Environment

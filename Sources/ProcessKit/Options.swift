@@ -115,7 +115,8 @@ extension Shell {
         case capture
         /// /dev/null.
         case discard
-        /// Written to a file, created or emptied first. Nothing is held in memory.
+        /// Written to a file, created or emptied first. Nothing is held in memory. The same file for stdout
+        /// and stderr is opened once and shared, as `.merged` would.
         case file(URL)
         /// stderr only: the same pipe or file as stdout.
         case merged

@@ -1,5 +1,13 @@
 # Fix log
 
+## 2026-12-09 stdout and stderr to the same file overwrote each other
+
+Symptom: `Options(stdout: .file(log), stderr: .file(log))` left a log where error lines had overwritten the start
+of the output instead of falling between its lines.
+Cause: the file was opened twice with O_TRUNC; each descriptor wrote from its own offset, starting at 0.
+Fix: `Execution.spawn` sees the same file (`sameFile`, through `.` and symbolic links) and dups stdout onto stderr.
+Rule: One file written by two streams is opened once and shared (or opened with O_APPEND), never opened twice.
+
 ## 2026-12-09 outputLimit let stderr grow without bound
 
 Symptom: a tool run with `outputLimit: 8 << 20` that wrote hundreds of megabytes of warnings to stderr kept them

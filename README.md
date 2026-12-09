@@ -78,6 +78,7 @@ options.environment = ["PATH": Shell.standardPATH]  // added to the app's; inher
 options.input = .data(bytes)          // .none (/dev/null), .file(url), .open (closed first when stopped)
 options.stdout = .file(target)        // .capture, .discard, .file(url)
 options.stderr = .merged              // .capture, .discard, .file(url), .merged into stdout
+                                      // (the same .file(url) as stdout is shared, as .merged)
 options.timeout = .seconds(30)
 options.gracePeriod = .seconds(3)     // between SIGTERM and SIGKILL
 options.outputLimit = 8 << 20         // stdout past it: stopped, output.truncated, the first bytes kept;
