@@ -110,9 +110,17 @@ public enum Shell {
 
     /// The executable `tool` names: a path as it is when it's an executable file; a bare name looked up in
     /// `path` (the app's PATH by default), then in `standardFolders`. Nil when there is none.
-    public static func locate(_ tool: String, path: String? = nil) -> URL? {
+    /// - Parameter directory: the folder a relative path (`./configure`, `bin/tool`) starts from, the
+    ///   command's `options.directory`; nil: the app's current folder.
+    public static func locate(_ tool: String, path: String? = nil, in directory: URL? = nil) -> URL? {
         if tool.contains("/") {
-            let url = URL(fileURLWithPath: (tool as NSString).expandingTildeInPath)
+            let expanded = (tool as NSString).expandingTildeInPath
+            var url = URL(fileURLWithPath: expanded)
+            if !expanded.hasPrefix("/"), let directory {
+                // The folder's path with the tool's, "." left out: ./configure in /src is /src/configure.
+                let parts = (directory.path + "/" + expanded).split(separator: "/").filter { $0 != "." }
+                url = URL(fileURLWithPath: "/" + parts.joined(separator: "/"))
+            }
             return isExecutableFile(url) ? url : nil
         }
         guard !tool.isEmpty else { return nil }

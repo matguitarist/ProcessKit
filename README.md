@@ -51,7 +51,7 @@ if output.succeeded { names = output.lines }
 // Or throw ShellError.failed, whose message is the tool's last words on stderr.
 let listing = try await Shell.run("/usr/bin/zipinfo", ["-1", zip.path]).check().text
 
-// A folder, added variables, bytes for stdin, a timeout (throws ShellError.timedOut).
+// A folder (a relative tool such as "./configure" is found in it), added variables, bytes for stdin, a timeout (throws ShellError.timedOut).
 try await Shell.run("/usr/bin/zip", ["-qr", backup.path, "Saves"], in: root).check()
 let version = try? await Shell.run("ffmpeg", ["-version"], timeout: .seconds(5)).check().text
 let echoed = try await Shell.run("/bin/cat", input: Data("hello".utf8)).text
@@ -164,5 +164,6 @@ It blocks the calling thread: never the main thread for anything slow.
 
 ```swift
 Shell.locate("cwebp")       // /opt/homebrew/bin/cwebp, or nil
+Shell.locate("./configure", in: source)   // a relative path starts from the folder given
 Shell.standardFolders       // Homebrew (Apple silicon, Intel) and MacPorts
 ```

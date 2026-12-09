@@ -44,7 +44,7 @@ struct Execution {
     /// posix_spawn with the pipes and attributes the options ask for. Throws before anything runs.
     func spawn() throws -> Spawned {
         let environment = makeEnvironment()
-        guard let url = Shell.locate(tool, path: environment["PATH"]) else { throw ShellError.notFound(tool) }
+        guard let url = Shell.locate(tool, path: environment["PATH"], in: options.directory) else { throw ShellError.notFound(tool) }
         let path = url.path
         if stop.isCancelled || options.cancel?.isCancelled == true { throw CancellationError() }
 
