@@ -47,6 +47,10 @@ extension Shell {
         /// that never writes a line break) comes in pieces of at most this length, cut between characters.
         /// Nil: no limit, and a line with no break is held in memory whole.
         public var maxLineLength: Int?
+        /// `Shell.lines` only: how many lines may wait for the loop to take them. When it falls that far
+        /// behind, the command's stdout isn't read until it catches up, so the command waits instead of the
+        /// lines filling memory.
+        public var maxBufferedLines: Int
         /// Cancelling the task (or `cancel`) still stops the command, but `run` and `runSync` return its
         /// output, with `cancelled` set and the signal that ended it, instead of throwing `CancellationError`.
         public var returnsOutputWhenCancelled: Bool
@@ -73,7 +77,8 @@ extension Shell {
             lineBreaks: LineBreaks = .any,
             returnsOutputWhenCancelled: Bool = false,
             readsBackStderr: Bool = false,
-            maxLineLength: Int? = 1 << 20
+            maxLineLength: Int? = 1 << 20,
+            maxBufferedLines: Int = 1000
         ) {
             self.directory = directory
             self.environment = environment
@@ -93,6 +98,7 @@ extension Shell {
             self.returnsOutputWhenCancelled = returnsOutputWhenCancelled
             self.readsBackStderr = readsBackStderr
             self.maxLineLength = maxLineLength
+            self.maxBufferedLines = maxBufferedLines
         }
     }
 

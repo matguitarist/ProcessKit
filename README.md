@@ -152,7 +152,9 @@ for try await line in Shell.lines("/usr/bin/ssh", arguments, options: Shell.Opti
 ```
 
 stdout must stay `.capture`: with `.file` or `.discard` there is no line to give, so the stream throws
-`ShellError.couldNotStart(tool, code: EINVAL)` and nothing runs. Leaving the loop or cancelling the task stops the command (with `.open`, stdin closes first, so ssh's remote side
+`ShellError.couldNotStart(tool, code: EINVAL)` and nothing runs. At most `options.maxBufferedLines` lines (1000) wait
+for the loop: when it falls behind, stdout isn't read and the command waits for it, so memory stays bounded
+(stderr, the timeout and a stop still count meanwhile). Leaving the loop or cancelling the task stops the command (with `.open`, stdin closes first, so ssh's remote side
 ends too). The stream finishes when the command ends well and throws `ShellError.failed` otherwise. stdout isn't
 kept in memory.
 

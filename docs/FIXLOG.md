@@ -1,5 +1,17 @@
 # Fix log
 
+## 2026-12-09 Shell.lines held every unread line in memory
+
+Symptom: a loop over `Shell.lines` that did slow work per line (UI updates, a database write) while the command
+printed fast grew the app's memory by the whole output.
+Cause: the `AsyncThrowingStream` used the default unbounded buffer, and the command's thread read stdout as fast as
+the command wrote it.
+Fix: `Shell.lines` now pulls from a `LineQueue` of at most `Options.maxBufferedLines` (1000) lines; while it is
+full, `Execution` leaves stdout unread (`pausesStdout`), so the pipe fills and the command waits. stderr, the
+timeout and a stop are still watched.
+Rule: A stream fed by another program pushes back on that program when its reader is behind; never buffer without
+a bound.
+
 ## 2026-12-09 A long line without a break made line reading slow and unbounded
 
 Symptom: a tool printing megabytes with no line break (a progress bar redrawn with \b, a binary dump) to a run

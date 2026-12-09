@@ -13,6 +13,9 @@ struct Execution {
     var keepsStdout = true
     /// Set for `Shell.start`: told when the command has ended, asked whether to close stdin.
     var monitor: Shell.Monitor?
+    /// Set for `lines`: true while the reader is behind, so stdout isn't read (its pipe fills and the
+    /// command waits) while stderr, the timeout and a stop are still watched.
+    var pausesStdout: (@Sendable () -> Bool)?
 
     /// How long the pipes may stay open once the command has ended: a program it left running in the
     /// background (ssh -f, a daemon) can hold them open forever.
@@ -197,8 +200,8 @@ struct Execution {
 
         /// Reads what's there now, a few chunks at most so a fast writer can't keep the loop here;
         /// true at end of file.
-        func drain(_ fd: Int32, _ handle: (Data) -> Void) -> Bool {
-            for _ in 0..<16 {
+        func drain(_ fd: Int32, _ handle: (Data) -> Void, until paused: () -> Bool = { false }) -> Bool {
+            for _ in 0..<16 where !paused() {
                 let count = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
                 if count > 0 {
                     handle(Data(buffer[0..<count]))
@@ -249,7 +252,10 @@ struct Execution {
                 }
             }
             closeInputIfAsked()
+            let paused = pausesStdout?() == true && fds.stdout != nil
             if status != nil, !fds.hasOutput { break }
+            // The reader being behind isn't a program holding the pipe: the drain time waits for it.
+            if paused, exitedAt != nil { exitedAt = clock.now }
             if let exitedAt, clock.now - exitedAt > Self.drainTime {
                 fds.closeOutputs()
                 break
@@ -266,20 +272,20 @@ struct Execution {
 
             // Wait for something to read or write, or a short while.
             var polled: [pollfd] = []
-            if let fd = fds.stdout { polled.append(pollfd(fd: fd, events: Int16(POLLIN), revents: 0)) }
+            if let fd = fds.stdout, !paused { polled.append(pollfd(fd: fd, events: Int16(POLLIN), revents: 0)) }
             if let fd = fds.stderr { polled.append(pollfd(fd: fd, events: Int16(POLLIN), revents: 0)) }
             if let fd = fds.input, inputOffset < input.count { polled.append(pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)) }
             if polled.isEmpty {
                 // Nothing to read: only the end to wait for. Short naps first, for quick commands.
-                usleep(useconds_t(napMilliseconds) * 1000)
-                napMilliseconds = min(napMilliseconds * 2, 50)
+                usleep(useconds_t(paused ? 2 : napMilliseconds) * 1000)
+                if !paused { napMilliseconds = min(napMilliseconds * 2, 50) }
                 continue
             }
-            let ready = poll(&polled, nfds_t(polled.count), status == nil ? 50 : 10)
+            let ready = poll(&polled, nfds_t(polled.count), paused ? 2 : status == nil ? 50 : 10)
             if ready < 0, errno != EINTR { break }
             for entry in polled where entry.revents != 0 {
                 if entry.fd == fds.stdout {
-                    if drain(entry.fd, handleStdout) { fds.closeStdout() }
+                    if drain(entry.fd, handleStdout, until: { pausesStdout?() == true }) { fds.closeStdout() }
                 } else if entry.fd == fds.stderr {
                     if drain(entry.fd, handleStderr) { fds.closeStderr() }
                 } else if entry.fd == fds.input {

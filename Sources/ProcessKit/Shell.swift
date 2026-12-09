@@ -78,38 +78,45 @@ public enum Shell {
     /// (the error carries the end of stderr, unless stderr is `.merged`). stdout isn't kept in memory.
     /// stdout must be `.capture` (the default): with `.discard` or `.file` there would be no line to give, so
     /// the stream throws `ShellError.couldNotStart(tool, code: EINVAL)` and nothing runs.
+    ///
+    /// Memory stays bounded: at most `options.maxBufferedLines` lines wait for the loop (1000 by default).
+    /// When the loop falls that far behind, stdout isn't read until it catches up, so the command's pipe fills
+    /// and the command itself waits; stderr, the timeout and a stop are still watched meanwhile. A loop that
+    /// keeps the stream without reading it holds the command back for as long.
     public static func lines(_ tool: String, _ arguments: [String] = [], options: Options = Options()) -> AsyncThrowingStream<String, any Error> {
-        AsyncThrowingStream { continuation in
-            if !readsStdout(options) {
-                continuation.finish(throwing: ShellError.couldNotStart(tool, code: EINVAL))
-                return
-            }
-            let stop = CancelFlag()
-            continuation.onTermination = { _ in stop.cancel() }
+        let stop = CancelFlag()
+        let queue = LineQueue(limit: options.maxBufferedLines, stop: stop)
+        if !readsStdout(options) {
+            queue.finish(ShellError.couldNotStart(tool, code: EINVAL))
+        } else {
             var streaming = options
             // A stop ends the stream; it never fails it.
             streaming.returnsOutputWhenCancelled = false
             let caller = options.onLine
             streaming.onLine = { line in
                 caller?(line)
-                continuation.yield(line)
+                queue.push(line)
             }
-            let final = streaming
+            var execution = Execution(tool: tool, arguments: arguments, options: streaming, stop: stop, keepsStdout: false)
+            execution.pausesStdout = { queue.isFull }
+            let final = execution
             Thread.detachNewThread {
                 do {
-                    let output = try Execution(tool: tool, arguments: arguments, options: final, stop: stop, keepsStdout: false).run()
+                    let output = try final.run()
                     if output.succeeded || stop.isCancelled {
-                        continuation.finish()
+                        queue.finish()
                     } else {
-                        continuation.finish(throwing: ShellError.failed(output))
+                        queue.finish(ShellError.failed(output))
                     }
                 } catch is CancellationError {
-                    continuation.finish()
+                    queue.finish()
                 } catch {
-                    continuation.finish(throwing: error)
+                    queue.finish(error)
                 }
             }
         }
+        let owner = LineStreamOwner(queue: queue)
+        return AsyncThrowingStream { try await owner.queue.next() }
     }
 
     /// `lines` reads stdout's pipe: a stdout sent to a file or /dev/null would give no line at all.

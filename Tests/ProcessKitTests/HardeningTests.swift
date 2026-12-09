@@ -67,3 +67,38 @@ import Testing
         }
     }
 }
+
+@Suite struct LinesBackpressureTests {
+    @Test func aSlowLoopHoldsTheCommandBackInsteadOfFillingMemory() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let marker = folder.appending(path: "done")
+        var received: [String] = []
+        for try await line in Shell.lines("/bin/sh", ["-c", "seq 1 200000; touch '\(marker.path)'"]) {
+            if received.isEmpty {
+                // A slow consumer: the command must wait for it, not run ahead into memory.
+                try await Task.sleep(for: .milliseconds(700))
+                #expect(!FileManager.default.fileExists(atPath: marker.path))
+            }
+            received.append(line)
+        }
+        #expect(received.count == 200_000)
+        #expect(received.first == "1" && received.last == "200000")
+        #expect(FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    @Test func theTimeoutStillCountsWhileTheLoopIsBehind() async throws {
+        var count = 0
+        let start = ContinuousClock.now
+        do {
+            for try await _ in Shell.lines("/usr/bin/yes", options: Shell.Options(timeout: .milliseconds(300), maxBufferedLines: 10)) {
+                count += 1
+                if count == 1 { try await Task.sleep(for: .seconds(1)) }
+            }
+            Issue.record("expected a timeout")
+        } catch ShellError.timedOut {
+            #expect(count >= 10)
+            #expect(ContinuousClock.now - start < .seconds(5))
+        }
+    }
+}
