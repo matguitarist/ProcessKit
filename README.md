@@ -90,10 +90,13 @@ options.timeout = .seconds(30)
 options.gracePeriod = .seconds(3)     // between SIGTERM and SIGKILL
 options.outputLimit = 8 << 20         // stdout past it: stopped, output.truncated, the first bytes kept;
                                       // stderr: only its last 8 MB kept, never stopped
-options.keepsLast = 256 << 10         // or: never stopped, only the last bytes of stdout and stderr kept (games, emulators)
+options.keepsLast = 256 << 10         // or: never stopped, only the last bytes of stdout and stderr kept (games, emulators);
+                                      // with outputLimit too, keepsLast decides for stdout
 options.cancel = flag                 // a Shell.CancelFlag, for code without a task to cancel
 options.disclaimsResponsibility = true
 options.onLine = { line in progress.read(line) }  // stdout lines as they come, on the command's thread
+options.onChunk = { bytes in meter.read(bytes) }  // stdout's raw reads, for progress redrawn with \b (7zz -bsp1)
+options.maxBufferedLines = 1000       // Shell.lines: lines waiting for the loop before the command waits
 options.lineBreaks = .newline         // .any (default) or .newline: a lone \r stays in the line
 options.maxLineLength = 1 << 20       // the default: a longer line comes in pieces of 1 MB; nil for no limit
 options.returnsOutputWhenCancelled = true  // a cancel returns the output (cancelled, signal) instead of throwing
