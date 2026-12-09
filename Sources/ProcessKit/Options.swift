@@ -24,7 +24,8 @@ extension Shell {
         public var outputLimit: Int?
         /// Keeps only the last this many bytes of stdout and of stderr, without stopping the command: for a
         /// program that runs for hours (a game, an emulator, a server) whose output is read with `onLine`
-        /// and only the end of which is wanted in a report.
+        /// and only the end of which is wanted in a report. Kept in a ring, so a long run costs no copying.
+        /// With `outputLimit` too, `keepsLast` decides for stdout: it is never stopped or `truncated`.
         public var keepsLast: Int?
         /// A way to stop the command from code that has no task to cancel (`runSync`).
         public var cancel: CancelFlag?

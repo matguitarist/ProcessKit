@@ -158,6 +158,10 @@ struct Execution {
 
         var stdout = Data()
         var stderr = Data()
+        // Bounded streams keep their end in a ring instead of copying it on every read.
+        var stdoutTail = options.keepsLast.map(TailBuffer.init)
+        let stderrLimit = [options.keepsLast, options.outputLimit, keepsStdout ? nil : Self.stderrTail].compactMap { $0 }.min()
+        var stderrTail = stderrLimit.map(TailBuffer.init)
         var truncated = false
         var splitter = LineSplitter(breaks: options.lineBreaks, maxLength: options.maxLineLength)
         var status: Int32?
@@ -175,21 +179,20 @@ struct Execution {
                 for line in splitter.feed(chunk) { onLine(line) }
             }
             guard keepsStdout else { return }
-            if let limit = options.outputLimit, stdout.count + chunk.count > limit {
+            if stdoutTail != nil {
+                stdoutTail!.append(chunk)
+            } else if let limit = options.outputLimit, stdout.count + chunk.count > limit {
                 stdout.append(chunk.prefix(max(0, limit - stdout.count)))
                 truncated = true
             } else {
                 stdout.append(chunk)
-                if let keep = options.keepsLast, stdout.count > keep { stdout = Data(stdout.suffix(keep)) }
             }
         }
 
+        /// The smallest of keepsLast, outputLimit (which bounds stderr too, keeping its end where the error
+        /// is, and never stops) and, for `lines`, stderrTail.
         func handleStderr(_ chunk: Data) {
-            stderr.append(chunk)
-            if !keepsStdout, stderr.count > Self.stderrTail { stderr = stderr.suffix(Self.stderrTail) }
-            if let keep = options.keepsLast, stderr.count > keep { stderr = Data(stderr.suffix(keep)) }
-            // outputLimit bounds memory for stderr too, but keeps its end (where the error is) and never stops.
-            if let limit = options.outputLimit, stderr.count > limit { stderr = Data(stderr.suffix(limit)) }
+            if stderrTail != nil { stderrTail!.append(chunk) } else { stderr.append(chunk) }
         }
 
         /// Reads what's there now, a few chunks at most so a fast writer can't keep the loop here;
@@ -320,6 +323,9 @@ struct Execution {
             napMilliseconds = min(napMilliseconds * 2, 50)
         }
         if let onLine = options.onLine, let last = splitter.finish() { onLine(last) }
+
+        if let stdoutTail { stdout = stdoutTail.data }
+        if let stderrTail { stderr = stderrTail.data }
 
         if options.readsBackStderr, case .file(let file) = options.stderr, let handle = try? FileHandle(forReadingFrom: file) {
             // The end of the file, enough for an error message.
