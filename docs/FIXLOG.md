@@ -1,5 +1,14 @@
 # Fix log
 
+## 2026-12-09 A command reaped by other code counted as a success
+
+Symptom: when other code in the app reaped the child first (its own `waitpid(-1)`, or SIGCHLD set to
+`SIG_IGN`), `run` returned `status 0` and `check()` passed, whatever the command really did.
+Cause: `waitpid` returning -1 with ECHILD was taken as "ended" and its status set to 0.
+Fix: `Execution.watch` marks the output `statusUnknown` (new, additive) with `status` -1, so `succeeded` is false
+and `ShellError.failed` says the status was taken by other code.
+Rule: When a status can't be read, report it as unknown; never fill in the value that means success.
+
 ## 2026-12-09 ./configure not found though the folder was given
 
 Symptom: `Shell.run("./configure", in: source)` threw `ShellError.notFound("./configure")` unless the app's own

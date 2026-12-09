@@ -6,7 +6,8 @@ extension Shell {
         /// The program that ran, as a full path.
         public let tool: String
         public let arguments: [String]
-        /// The exit code, or 128 + the signal that ended it (143 for SIGTERM), like a shell's `$?`.
+        /// The exit code, or 128 + the signal that ended it (143 for SIGTERM), like a shell's `$?`; -1 when
+        /// `statusUnknown`.
         public let status: Int32
         /// The signal that ended the command, if one did.
         public let signal: Int32?
@@ -21,9 +22,12 @@ extension Shell {
         public let cancelled: Bool
         /// True when the command ran past its timeout and was stopped.
         public let timedOut: Bool
+        /// True when the command ended but other code in the app took its exit status first (its own
+        /// `waitpid`, or SIGCHLD set to ignore): `status` is then -1, so `succeeded` is false.
+        public let statusUnknown: Bool
 
         public init(tool: String, arguments: [String], status: Int32, signal: Int32?, stdout: Data, stderr: Data, truncated: Bool,
-                    cancelled: Bool = false, timedOut: Bool = false) {
+                    cancelled: Bool = false, timedOut: Bool = false, statusUnknown: Bool = false) {
             self.tool = tool
             self.arguments = arguments
             self.status = status
@@ -33,6 +37,7 @@ extension Shell {
             self.truncated = truncated
             self.cancelled = cancelled
             self.timedOut = timedOut
+            self.statusUnknown = statusUnknown
         }
 
         /// stdout as UTF-8 text (bytes that aren't UTF-8 become U+FFFD).
@@ -94,6 +99,7 @@ public enum ShellError: Error, LocalizedError, Sendable, Equatable {
             "\(output.name) took too long and was stopped."
         case .failed(let output):
             if !output.message.isEmpty { output.message }
+            else if output.statusUnknown { "\(output.name) ended, but its exit status was taken by other code in the app." }
             else if let signal = output.signal { "\(output.name) was stopped (signal \(signal))." }
             else { "\(output.name) failed (exit status \(output.status))." }
         }

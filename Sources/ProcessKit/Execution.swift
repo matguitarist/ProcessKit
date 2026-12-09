@@ -156,6 +156,8 @@ struct Execution {
         var truncated = false
         var splitter = LineSplitter(breaks: options.lineBreaks)
         var status: Int32?
+        /// waitpid said ECHILD: other code in the app reaped the command, so its status is lost.
+        var statusUnknown = false
         var exitedAt: ContinuousClock.Instant?
         var stopReason: Stop?
         var killAt: ContinuousClock.Instant?
@@ -231,6 +233,7 @@ struct Execution {
                     if stopReason != nil { kill(-pid, SIGKILL) }
                 } else if reaped == -1, errno != EINTR {
                     status = 0
+                    statusUnknown = true
                     exitedAt = clock.now
                     monitor?.markExited()
                 }
@@ -302,6 +305,7 @@ struct Execution {
             let reaped = waitpid(pid, &raw, WNOHANG)
             if reaped == pid || (reaped == -1 && errno != EINTR) {
                 status = reaped == pid ? raw : 0
+                statusUnknown = reaped != pid
                 monitor?.markExited()
                 break
             }
@@ -325,10 +329,11 @@ struct Execution {
         let signal = raw & 0x7F
         let output = Shell.Output(
             tool: path, arguments: arguments,
-            status: signal == 0 ? (raw >> 8) & 0xFF : 128 + signal,
-            signal: signal == 0 ? nil : signal,
+            status: statusUnknown ? -1 : signal == 0 ? (raw >> 8) & 0xFF : 128 + signal,
+            signal: statusUnknown || signal == 0 ? nil : signal,
             stdout: stdout, stderr: stderr, truncated: truncated,
-            cancelled: stopReason == .cancelled, timedOut: stopReason == .timedOut
+            cancelled: stopReason == .cancelled, timedOut: stopReason == .timedOut,
+            statusUnknown: statusUnknown
         )
         return (output, stopReason)
     }

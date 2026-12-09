@@ -16,3 +16,17 @@ import Testing
         #expect(Shell.locate("./configure", in: folder.appending(path: "elsewhere")) == nil)
     }
 }
+
+@Suite struct ReapedElsewhereTests {
+    @Test func aCommandReapedByOtherCodeIsNotASuccess() throws {
+        let execution = Execution(tool: "/bin/sh", arguments: ["-c", "exit 3"], options: Shell.Options(), stop: Shell.CancelFlag())
+        let spawned = try execution.spawn()
+        // Other code in the app (its own waitpid, SIGCHLD ignored) takes the exit status first.
+        var raw: Int32 = 0
+        #expect(waitpid(spawned.pid, &raw, 0) == spawned.pid)
+        let (output, _) = execution.watch(spawned)
+        #expect(!output.succeeded)
+        #expect(output.statusUnknown)
+        #expect(ShellError.failed(output).localizedDescription == "sh ended, but its exit status was taken by other code in the app.")
+    }
+}

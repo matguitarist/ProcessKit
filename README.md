@@ -65,7 +65,9 @@ Errors: `ShellError.notFound` (no such tool), `.couldNotStart` (posix_spawn refu
 `localizedDescription`; `error.output` holds what the command wrote.
 
 The output: `status` (the exit code, or 128 + the signal, like `$?`), `signal`, `stdout` and `stderr` as
-`Data`, `text`, `errorText`, `lines`, `message` (the end of stderr, else stdout), `succeeded`, `truncated`.
+`Data`, `text`, `errorText`, `lines`, `message` (the end of stderr, else stdout), `succeeded`, `truncated`, and `statusUnknown`: the command
+ended but other code in the app reaped it first (its own `waitpid`, SIGCHLD ignored), so `status` is -1 and
+`succeeded` is false rather than a made-up success.
 
 ## Every option
 
