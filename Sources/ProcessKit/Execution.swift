@@ -163,6 +163,7 @@ struct Execution {
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
 
         func handleStdout(_ chunk: Data) {
+            if let onChunk = options.onChunk { onChunk(chunk) }
             if let onLine = options.onLine {
                 for line in splitter.feed(chunk) { onLine(line) }
             }

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import ProcessKit
 
@@ -87,5 +88,20 @@ import Testing
         let bytes = Array("é\n".utf8)
         #expect(splitter.feed(Data(bytes[0..<1])) == [])
         #expect(splitter.feed(Data(bytes[1...])) == ["é"])
+    }
+
+    @Test func onChunkReceivesBackspaceProgressWithoutBuffering() async throws {
+        let collected = OSAllocatedUnfairLock(initialState: Data())
+        var options = Shell.Options()
+        options.keepsLast = 0
+        options.onChunk = { chunk in
+            collected.withLock { $0.append(chunk) }
+        }
+        let output = try await Shell.run("/usr/bin/printf", ["%s", " 25%\u{08}\u{08}\u{08} 50%\u{08}\u{08}\u{08}100%"], options: options)
+        #expect(output.succeeded)
+        #expect(output.stdout.isEmpty)
+        let seen = String(decoding: collected.withLock { $0 }, as: UTF8.self)
+        #expect(seen.contains("25%"))
+        #expect(seen.contains("100%"))
     }
 }

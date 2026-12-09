@@ -30,6 +30,10 @@ extension Shell {
         /// network access (Local Network privacy) on its own instead of the app's, so a rebuild of the app
         /// doesn't need permission again. For ssh and the like.
         public var disclaimsResponsibility: Bool
+        /// Called with each raw chunk of stdout as it arrives (and of stderr when it is `.merged`), on a
+        /// thread of the command's own. Useful for progress streams that redraw with `\b` backspaces rather
+        /// than line breaks (like `7zz -bsp1`).
+        public var onChunk: (@Sendable (Data) -> Void)?
         /// Called with each line of stdout as it comes (and of stderr when it is `.merged`), on a thread of
         /// the command's own. Lines end at \n, \r\n or a lone \r (progress lines); the ending is left out.
         public var onLine: (@Sendable (String) -> Void)?
@@ -57,6 +61,7 @@ extension Shell {
             keepsLast: Int? = nil,
             cancel: CancelFlag? = nil,
             disclaimsResponsibility: Bool = false,
+            onChunk: (@Sendable (Data) -> Void)? = nil,
             onLine: (@Sendable (String) -> Void)? = nil,
             lineBreaks: LineBreaks = .any,
             returnsOutputWhenCancelled: Bool = false,
@@ -74,6 +79,7 @@ extension Shell {
             self.keepsLast = keepsLast
             self.cancel = cancel
             self.disclaimsResponsibility = disclaimsResponsibility
+            self.onChunk = onChunk
             self.onLine = onLine
             self.lineBreaks = lineBreaks
             self.returnsOutputWhenCancelled = returnsOutputWhenCancelled
