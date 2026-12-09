@@ -17,7 +17,12 @@ Shared rules for how every project is laid out and named:
   - `Output.swift`: `Shell.Output` and `ShellError`.
   - `Execution.swift`: posix_spawn and the one poll() loop that reads, writes, and watches the end, the
     timeout and a stop.
-  - `LineSplitter.swift`: lines at \n, \r\n and a lone \r (or \n and \r\n only).
+  - `LineSplitter.swift`: lines at \n, \r\n and a lone \r (or \n and \r\n only), each byte looked at once,
+    lines past `maxLineLength` cut between characters.
+  - `TailBuffer.swift`: the ring that keeps the end of a stream (`keepsLast`, stderr under `outputLimit`,
+    stderr for `lines`).
+  - `LineQueue.swift`: the bounded queue behind `Shell.lines`; when full, `Execution` stops reading stdout.
+- `docs/FIXLOG.md`: every bug fixed, with the rule it teaches. Read it before changing the loop.
 - `Tests/ProcessKitTests/` Swift Testing, with real commands (/bin/sh, cat, yes, head).
 
 ## Rules
@@ -26,6 +31,11 @@ Shared rules for how every project is laid out and named:
   thread of their own; `runSync` blocks its caller.
 - Never read one pipe to its end before the other: everything goes through the poll() loop.
 - Every descriptor ProcessKit opens is close-on-exec and has no SIGPIPE; the child gets only fds 0, 1 and 2.
+  macOS has no pipe2, so a pipe is inheritable between pipe() and fcntl(): safe for ProcessKit's spawns and
+  Foundation's `Process`, not for code that forks by itself. See `Descriptors.pipe`.
+- Every buffer that grows with a command's output has a bound (`outputLimit`, `keepsLast`, `maxLineLength`,
+  `maxBufferedLines`, the 64 KB stderr tail of `lines`). Never report success for a status that couldn't be read.
+- Bugs go through the fix-bug skill: failing test first, then the fix, then a `docs/FIXLOG.md` entry.
 - Temp files in tests only under `FileManager.default.temporaryDirectory`.
 - Add a test for every change. `swift build && swift test` pass with no warnings, then CI on macOS.
 - Release: tag `x.y.z` and push the tag; apps use `from:`.

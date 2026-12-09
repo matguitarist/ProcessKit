@@ -13,6 +13,13 @@ installer output, and Porthole's and Outpost's `posix_spawn` for ssh.
 - A bare name is found in PATH, then in Homebrew's and MacPorts' folders, which an app started from the Dock lacks.
 - A program the command leaves running in the background (`ssh -f`, a daemon) can't hold the result.
 - `disclaimsResponsibility` starts a command the way Terminal does, so macOS judges ssh's network access on its own.
+- Memory stays bounded however much a command writes: `outputLimit` (stdout stopped, stderr's end kept),
+  `keepsLast` (a ring), `maxLineLength` for lines, and `Shell.lines` makes the command wait for a slow loop.
+- A command whose exit status other code in the app took (its own `waitpid`) is never reported as a success.
+
+ProcessKit's pipes are close-on-exec once made; macOS has no `pipe2`, so for an instant after `pipe()` they
+aren't. Its own spawns and Foundation's `Process` never pass them on; only code that forks and execs by itself
+(popen, a C library) on another thread at that instant could, which at worst delays a command's end of file.
 
 macOS 14 or later. Mac only: iOS doesn't let apps start programs.
 

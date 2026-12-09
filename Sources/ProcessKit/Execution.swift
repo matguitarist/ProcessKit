@@ -383,6 +383,14 @@ fileprivate struct Descriptors {
 
     /// A pipe whose ends don't leak into other programs the app starts, with the parent's end
     /// non-blocking, and no SIGPIPE when writing to a command that closed its stdin.
+    ///
+    /// macOS has no pipe2(O_CLOEXEC), so between pipe() and fcntl() the ends are inheritable for a moment.
+    /// That window is closed for every spawn that matters here: ProcessKit's own use POSIX_SPAWN_CLOEXEC_DEFAULT,
+    /// and Foundation's `Process` passes a child only its three standard descriptors (checked on macOS 27:
+    /// a pipe without FD_CLOEXEC doesn't reach its child). Only code in the app that forks and execs by
+    /// itself (popen, a C library) could catch an end then; a lock can't cover spawns ProcessKit doesn't
+    /// make, so none is taken. A leaked end at worst delays end of file: `drainTime` bounds that for stdout
+    /// and stderr, and a leaked stdin write end keeps the command's stdin open until that other child ends.
     mutating func pipe(tool: String) throws -> (read: Int32, write: Int32) {
         var ends: [Int32] = [0, 0]
         guard Darwin.pipe(&ends) == 0 else { throw ShellError.couldNotStart(tool, code: errno) }
