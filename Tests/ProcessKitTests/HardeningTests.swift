@@ -30,3 +30,15 @@ import Testing
         #expect(ShellError.failed(output).localizedDescription == "sh ended, but its exit status was taken by other code in the app.")
     }
 }
+
+@Suite struct OutputLimitStderrTests {
+    @Test func outputLimitBoundsStderrTooKeepingItsEnd() async throws {
+        let options = Shell.Options(outputLimit: 1000)
+        let output = try await Shell.run("/bin/sh", ["-c", "yes err | head -c 200000 >&2; echo 'the real error' >&2; echo done"], options: options)
+        #expect(output.succeeded)
+        #expect(!output.truncated)
+        #expect(output.text == "done\n")
+        #expect(output.stderr.count <= 1000)
+        #expect(output.message.hasSuffix("the real error"))
+    }
+}

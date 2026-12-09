@@ -183,6 +183,8 @@ struct Execution {
             stderr.append(chunk)
             if !keepsStdout, stderr.count > Self.stderrTail { stderr = stderr.suffix(Self.stderrTail) }
             if let keep = options.keepsLast, stderr.count > keep { stderr = Data(stderr.suffix(keep)) }
+            // outputLimit bounds memory for stderr too, but keeps its end (where the error is) and never stops.
+            if let limit = options.outputLimit, stderr.count > limit { stderr = Data(stderr.suffix(limit)) }
         }
 
         /// Reads what's there now, a few chunks at most so a fast writer can't keep the loop here;

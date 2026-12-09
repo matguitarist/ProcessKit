@@ -80,7 +80,8 @@ options.stdout = .file(target)        // .capture, .discard, .file(url)
 options.stderr = .merged              // .capture, .discard, .file(url), .merged into stdout
 options.timeout = .seconds(30)
 options.gracePeriod = .seconds(3)     // between SIGTERM and SIGKILL
-options.outputLimit = 8 << 20         // stdout past it: stopped, output.truncated, the first bytes kept
+options.outputLimit = 8 << 20         // stdout past it: stopped, output.truncated, the first bytes kept;
+                                      // stderr: only its last 8 MB kept, never stopped
 options.keepsLast = 256 << 10         // or: never stopped, only the last bytes of stdout and stderr kept (games, emulators)
 options.cancel = flag                 // a Shell.CancelFlag, for code without a task to cancel
 options.disclaimsResponsibility = true

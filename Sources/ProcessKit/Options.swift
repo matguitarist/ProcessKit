@@ -19,6 +19,8 @@ extension Shell {
         /// How long a stopped command gets to end after SIGTERM before SIGKILL.
         public var gracePeriod: Duration
         /// The most stdout bytes kept. Past it, the command is stopped and the output is marked `truncated`.
+        /// stderr is bounded by it too, but differently: only its last `outputLimit` bytes are kept (where a
+        /// tool's error is), and a long stderr never stops the command.
         public var outputLimit: Int?
         /// Keeps only the last this many bytes of stdout and of stderr, without stopping the command: for a
         /// program that runs for hours (a game, an emulator, a server) whose output is read with `onLine`

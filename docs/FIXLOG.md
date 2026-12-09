@@ -1,5 +1,14 @@
 # Fix log
 
+## 2026-12-09 outputLimit let stderr grow without bound
+
+Symptom: a tool run with `outputLimit: 8 << 20` that wrote hundreds of megabytes of warnings to stderr kept them
+all in memory; the limit only stopped a long stdout.
+Cause: `handleStderr` appended every chunk; only `keepsLast` and `lines` trimmed it.
+Fix: with `outputLimit`, `handleStderr` keeps only stderr's last `outputLimit` bytes, without stopping the command.
+Rule: A limit meant to bound memory must cover every buffer that grows with the command's output, and keep the end
+of an error stream, where the message is.
+
 ## 2026-12-09 A command reaped by other code counted as a success
 
 Symptom: when other code in the app reaped the child first (its own `waitpid(-1)`, or SIGCHLD set to
