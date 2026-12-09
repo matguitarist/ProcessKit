@@ -159,7 +159,7 @@ struct Execution {
         var stdout = Data()
         var stderr = Data()
         var truncated = false
-        var splitter = LineSplitter(breaks: options.lineBreaks)
+        var splitter = LineSplitter(breaks: options.lineBreaks, maxLength: options.maxLineLength)
         var status: Int32?
         /// waitpid said ECHILD: other code in the app reaped the command, so its status is lost.
         var statusUnknown = false

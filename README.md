@@ -88,6 +88,7 @@ options.cancel = flag                 // a Shell.CancelFlag, for code without a 
 options.disclaimsResponsibility = true
 options.onLine = { line in progress.read(line) }  // stdout lines as they come, on the command's thread
 options.lineBreaks = .newline         // .any (default) or .newline: a lone \r stays in the line
+options.maxLineLength = 1 << 20       // the default: a longer line comes in pieces of 1 MB; nil for no limit
 options.returnsOutputWhenCancelled = true  // a cancel returns the output (cancelled, signal) instead of throwing
 options.readsBackStderr = true        // with stderr .file(url): the file's end comes back in output.stderr
 let output = try await Shell.run("/usr/local/bin/ffmpeg", arguments, options: options)

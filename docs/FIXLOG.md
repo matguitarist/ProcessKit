@@ -1,5 +1,14 @@
 # Fix log
 
+## 2026-12-09 A long line without a break made line reading slow and unbounded
+
+Symptom: a tool printing megabytes with no line break (a progress bar redrawn with \b, a binary dump) to a run
+with `onLine` or `Shell.lines` used more and more CPU, and the pending line grew without limit.
+Cause: `LineSplitter.feed` scanned the whole pending buffer again on every 64 KB read (O(n²)) and had no cap.
+Fix: `LineSplitter` remembers how far it looked and compacts only when the given lines are most of the buffer;
+`Options.maxLineLength` (1 MB by default) gives a longer line in pieces cut between characters.
+Rule: A parser fed in chunks keeps its position between chunks and bounds what it holds for one item.
+
 ## 2026-12-09 Shell.lines gave no line with stdout sent to a file
 
 Symptom: `Shell.lines(tool, options: Options(stdout: .file(log)))` (or `.discard`) finished at once with no line,

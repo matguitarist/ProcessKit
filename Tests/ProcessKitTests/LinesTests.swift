@@ -114,6 +114,42 @@ import Testing
         #expect(splitter.finish() == "z")
     }
 
+    @Test func aLongLineIsLookedAtOnce() {
+        var splitter = LineSplitter()
+        let chunk = Data(repeating: UInt8(ascii: "x"), count: 1000)
+        for _ in 0..<1000 { _ = splitter.feed(chunk) }
+        #expect(splitter.bytesExamined == 1_000_000)
+    }
+
+    @Test func aLineLongerThanTheMostIsGivenInPieces() {
+        var splitter = LineSplitter(maxLength: 10)
+        #expect(splitter.feed(Data("abcdefghijklmnopqrstuvwxyz\nend".utf8)) == ["abcdefghij", "klmnopqrst", "uvwxyz"])
+        #expect(splitter.finish() == "end")
+        // Never in the middle of a character: "é" is 2 bytes, the cut moves before it.
+        var accented = LineSplitter(maxLength: 10)
+        #expect(accented.feed(Data("abcdefghiéjk\n".utf8)) == ["abcdefghi", "éjk"])
+        // In many small reads, too.
+        var small = LineSplitter(maxLength: 10)
+        var lines: [String] = []
+        for byte in Array("abcdefghijklmnopqrstuvwxyz\n".utf8) { lines += small.feed(Data([byte])) }
+        #expect(lines == ["abcdefghij", "klmnopqrst", "uvwxyz"])
+        var accentedSmall = LineSplitter(maxLength: 10)
+        var pieces: [String] = []
+        for byte in Array("abcdefghiéjk\n".utf8) { pieces += accentedSmall.feed(Data([byte])) }
+        #expect(pieces == ["abcdefghi", "éjk"])
+        // A line of exactly the most stays whole.
+        var exact = LineSplitter(maxLength: 10)
+        #expect(exact.feed(Data("abcdefghij\n".utf8)) == ["abcdefghij"])
+    }
+
+    @Test func aCommandWithoutLineBreaksGivesLinesOfTheMostLength() async throws {
+        let lines = OSAllocatedUnfairLockBox<[Int]>([])
+        var piped = Shell.Options(onLine: { line in lines.update { $0.append(line.utf8.count) } }, maxLineLength: 1000)
+        piped.keepsLast = 10
+        try await Shell.run("/bin/sh", ["-c", "head -c 5500 /dev/zero | tr '\\0' x"], options: piped).check()
+        #expect(lines.get() == [1000, 1000, 1000, 1000, 1000, 500])
+    }
+
     @Test func aCharacterSplitAcrossReadsIsWhole() {
         var splitter = LineSplitter()
         let bytes = Array("é\n".utf8)

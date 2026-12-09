@@ -42,6 +42,10 @@ extension Shell {
         /// Where `onLine` and `Shell.lines` end a line: `.any` (\n, \r\n or a lone \r) or `.newline`
         /// (\n or \r\n only, for output whose \r belongs inside a line, like Docker's or brew's progress).
         public var lineBreaks: LineBreaks
+        /// The longest line `onLine` and `Shell.lines` give, in bytes (1 MB by default): a longer one (a program
+        /// that never writes a line break) comes in pieces of at most this length, cut between characters.
+        /// Nil: no limit, and a line with no break is held in memory whole.
+        public var maxLineLength: Int?
         /// Cancelling the task (or `cancel`) still stops the command, but `run` and `runSync` return its
         /// output, with `cancelled` set and the signal that ended it, instead of throwing `CancellationError`.
         public var returnsOutputWhenCancelled: Bool
@@ -67,7 +71,8 @@ extension Shell {
             onLine: (@Sendable (String) -> Void)? = nil,
             lineBreaks: LineBreaks = .any,
             returnsOutputWhenCancelled: Bool = false,
-            readsBackStderr: Bool = false
+            readsBackStderr: Bool = false,
+            maxLineLength: Int? = 1 << 20
         ) {
             self.directory = directory
             self.environment = environment
@@ -86,6 +91,7 @@ extension Shell {
             self.lineBreaks = lineBreaks
             self.returnsOutputWhenCancelled = returnsOutputWhenCancelled
             self.readsBackStderr = readsBackStderr
+            self.maxLineLength = maxLineLength
         }
     }
 
