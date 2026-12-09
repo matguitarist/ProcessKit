@@ -83,6 +83,37 @@ import Testing
         #expect(splitter.feed(Data("\n\nx\n".utf8)) == ["", "", "x"])
     }
 
+    /// Every way of cutting the same bytes into reads gives the same lines.
+    @Test(arguments: [Shell.LineBreaks.any, .newline])
+    func linesDontDependOnHowTheBytesArrive(breaks: Shell.LineBreaks) {
+        let text = "one\ntwo\r\nthree\rfour\r\r\nfive é\n\nsix\r"
+        let expected: [String] = breaks == .any
+            ? ["one", "two", "three", "four", "", "five é", "", "six"]
+            : ["one", "two", "three\rfour\r", "five é", "", "six"]
+        let bytes = Array(text.utf8)
+        for size in 1...bytes.count {
+            var splitter = LineSplitter(breaks: breaks)
+            var lines: [String] = []
+            var offset = 0
+            while offset < bytes.count {
+                let end = min(offset + size, bytes.count)
+                lines += splitter.feed(Data(bytes[offset..<end]))
+                offset = end
+            }
+            if let last = splitter.finish() { lines.append(last) }
+            #expect(lines == expected, "reads of \(size) bytes")
+        }
+    }
+
+    @Test func aLongLineInManyReadsIsOneLine() {
+        var splitter = LineSplitter()
+        let chunk = Data(repeating: UInt8(ascii: "x"), count: 1000)
+        for _ in 0..<100 { #expect(splitter.feed(chunk) == []) }
+        let lines = splitter.feed(Data("y\nz".utf8))
+        #expect(lines.count == 1 && lines[0].count == 100_001 && lines[0].hasSuffix("xy"))
+        #expect(splitter.finish() == "z")
+    }
+
     @Test func aCharacterSplitAcrossReadsIsWhole() {
         var splitter = LineSplitter()
         let bytes = Array("é\n".utf8)
