@@ -23,12 +23,20 @@ public enum ProcessList {
     /// Every process id, other people's and the system's too.
     public static func pids() -> [pid_t] {
         // proc_listallpids takes a size in bytes and answers with a number of processes.
-        let expected = proc_listallpids(nil, 0)
+        let expected = Int(proc_listallpids(nil, 0))
         guard expected > 0 else { return [] }
-        // Room for those that start in between.
-        var pids = [pid_t](repeating: 0, count: Int(expected) + 64)
-        let count = pids.withUnsafeMutableBytes { proc_listallpids($0.baseAddress, Int32($0.count)) }
-        return pids.prefix(max(Int(count), 0)).filter { $0 > 0 }
+        // Room for those that start in between; grow and retry if the buffer fills completely.
+        var capacity = expected + 64
+        for attempt in 0..<4 {
+            var pids = [pid_t](repeating: 0, count: capacity)
+            let count = Int(pids.withUnsafeMutableBytes { proc_listallpids($0.baseAddress, Int32($0.count)) })
+            guard count > 0 else { return [] }
+            if count < capacity || attempt == 3 {
+                return pids.prefix(count).filter { $0 > 0 }
+            }
+            capacity *= 2
+        }
+        return []
     }
 
     /// The full path of a process's program; nil once it has ended.
@@ -47,13 +55,20 @@ public enum ProcessList {
 
     /// One process with its arguments; nil once it has ended, or when it's someone else's.
     public static func process(_ pid: pid_t) -> RunningProcess? {
+        guard pid > 0 else { return nil }
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
-        var size = 0
-        guard pid > 0, sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return nil }
-        var buffer = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
-        guard let (path, arguments) = parse(buffer.prefix(size)) else { return nil }
-        return RunningProcess(pid: pid, path: path, arguments: arguments)
+        for attempt in 0..<2 {
+            var size = 0
+            guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+            var buffer = [UInt8](repeating: 0, count: size)
+            if sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 {
+                guard let (path, arguments) = parse(buffer.prefix(size)) else { return nil }
+                return RunningProcess(pid: pid, path: path, arguments: arguments)
+            }
+            // The process's argument buffer may have grown between the two sysctl calls.
+            if errno != ENOMEM || attempt == 1 { return nil }
+        }
+        return nil
     }
 
     /// Whether a process still runs. Costs next to nothing.
@@ -61,22 +76,35 @@ public enum ProcessList {
         pid > 0 && (kill(pid, 0) == 0 || errno == EPERM)
     }
 
-    /// KERN_PROCARGS2: the number of arguments, the program's path, zeros up to the arguments, then each argument
-    /// with one zero after it, so an empty argument is a zero alone. The environment follows, and is never read.
+    /// KERN_PROCARGS2: the number of arguments, the program's path + NUL padded to a pointer-sized
+    /// boundary (8 bytes on 64-bit macOS), then each argument with one NUL after it, so an empty
+    /// argument (including an empty `argv[0]`) is a NUL alone. The environment follows and is never read.
     static func parse(_ bytes: ArraySlice<UInt8>) -> (path: String, arguments: [String])? {
         let header = MemoryLayout<Int32>.size
         guard bytes.count > header else { return nil }
-        let count = bytes.prefix(header).withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
-        var rest = bytes.dropFirst(header)
-        func next() -> String {
-            let text = rest.prefix { $0 != 0 }
-            rest = rest.dropFirst(text.count + 1)
-            return String(decoding: text, as: UTF8.self)
+        let count = Int(bytes.prefix(header).withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
+        guard count >= 0 else { return nil }
+        let body = bytes.dropFirst(header)
+        guard let pathEnd = body.firstIndex(of: 0) else {
+            return (String(decoding: body, as: UTF8.self), [])
         }
-        let path = next()
-        rest = rest.drop { $0 == 0 }
+        let path = String(decoding: body[..<pathEnd], as: UTF8.self)
+        let alignment = MemoryLayout<UInt>.size
+        let pathWithNul = pathEnd - body.startIndex + 1
+        let alignedOffset = (pathWithNul + alignment - 1) & ~(alignment - 1)
+        guard alignedOffset <= body.count else { return (path, []) }
+        var rest = body.dropFirst(alignedOffset)
         var arguments: [String] = []
-        while arguments.count < Int(count), !rest.isEmpty { arguments.append(next()) }
+        arguments.reserveCapacity(min(count, 64))
+        while arguments.count < count, !rest.isEmpty {
+            if let nul = rest.firstIndex(of: 0) {
+                arguments.append(String(decoding: rest[..<nul], as: UTF8.self))
+                rest = rest[rest.index(after: nul)...]
+            } else {
+                arguments.append(String(decoding: rest, as: UTF8.self))
+                break
+            }
+        }
         return (path, arguments)
     }
 }

@@ -99,4 +99,87 @@ import Testing
         // Reaped: no zombie left with that id.
         #expect(await eventually { !isAlive(pid) })
     }
+
+    @Test func writeSendsInteractiveInputAndFlushesBeforeCloseInput() async throws {
+        let lines = OSAllocatedUnfairLockBox<[String]>([])
+        let options = Shell.Options(
+            input: .open,
+            onLine: { line in lines.update { $0.append(line) } }
+        )
+        let command = try Shell.start("/bin/cat", options: options)
+        try command.write("first\n")
+        #expect(await eventually { lines.get() == ["first"] })
+        try command.write(Data("second\n".utf8))
+        #expect(await eventually { lines.get() == ["first", "second"] })
+        // Queued write immediately followed by closeInput must flush before EOF.
+        try command.write("third\n")
+        command.closeInput()
+        let output = await command.wait()
+        #expect(output.succeeded)
+        #expect(output.text == "first\nsecond\nthird\n")
+        #expect(lines.get() == ["first", "second", "third"])
+        // Writing after closeInput/exit throws .closed.
+        #expect(throws: Shell.InputError.closed) { try command.write("late\n") }
+    }
+
+    @Test func writeLargeInteractiveDataNeverDeadlocks() async throws {
+        let command = try Shell.start("/bin/cat", options: Shell.Options(input: .open, timeout: .seconds(30)))
+        let payload = Data((0..<(2 * 1024 * 1024)).map { UInt8(truncatingIfNeeded: $0 &* 17) })
+        try command.write(payload)
+        command.closeInput()
+        let output = await command.wait()
+        #expect(output.succeeded)
+        #expect(output.stdout == payload)
+    }
+
+    @Test func writeThrowsNotOpenWithoutOpenInput() async throws {
+        let command = try Shell.start("/bin/sleep", ["5"])
+        defer { command.stop() }
+        #expect(throws: Shell.InputError.notOpen) { try command.write("hello\n") }
+    }
+
+    @Test func waitStoppingOnCancelStopsTheCommandAndItsChildren() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let pids = folder.appending(path: "pids")
+        let command = try Shell.start("/bin/sh", ["-c", "sleep 60 & echo $! > '\(pids.path)'; wait"])
+        #expect(await eventually { ((try? String(contentsOf: pids, encoding: .utf8)) ?? "").hasSuffix("\n") })
+        let child = try #require(pid_t(String(contentsOf: pids, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+
+        let start = ContinuousClock.now
+        let output = await withTaskGroup(of: Shell.Output?.self) { group in
+            group.addTask { await command.wait(stoppingOnCancel: true) }
+            group.addTask {
+                try? await Task.sleep(for: .milliseconds(50))
+                return nil
+            }
+            // First task to finish is the 50 ms sleep; cancel the group to stop the command.
+            _ = await group.next()
+            group.cancelAll()
+            var final: Shell.Output?
+            while let value = await group.next() {
+                if let value { final = value }
+            }
+            return final
+        }
+        let result = try #require(output)
+        #expect(result.cancelled)
+        #expect(result.signal == SIGTERM)
+        #expect(ContinuousClock.now - start < .seconds(5))
+        #expect(await eventually { !isAlive(child) })
+        #expect(await eventually { !isAlive(command.pid) })
+    }
+
+    @Test func waitStoppingOnCancelFalseLeavesCommandRunning() async throws {
+        let command = try Shell.start("/bin/sleep", ["30"])
+        defer { command.stop() }
+        let task = Task { await command.wait(stoppingOnCancel: false) }
+        try await Task.sleep(for: .milliseconds(50))
+        task.cancel()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(command.isRunning)
+        command.stop()
+        let output = await task.value
+        #expect(output.cancelled)
+    }
 }

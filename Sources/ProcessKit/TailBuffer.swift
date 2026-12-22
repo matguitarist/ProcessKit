@@ -15,29 +15,42 @@ struct TailBuffer {
     }
 
     mutating func append(_ data: Data) {
-        guard capacity > 0, !data.isEmpty else { return }
-        if data.count >= capacity {
-            storage = Array(data.suffix(capacity))
+        data.withUnsafeBytes { append($0) }
+    }
+
+    mutating func append(_ bytes: UnsafeRawBufferPointer) {
+        guard capacity > 0, !bytes.isEmpty, let base = bytes.baseAddress else { return }
+        if bytes.count >= capacity {
+            let start = bytes.count - capacity
+            storage = Array(UnsafeBufferPointer(
+                start: base.advanced(by: start).assumingMemoryBound(to: UInt8.self),
+                count: capacity
+            ))
             head = 0
             return
         }
-        var bytes = data[...]
+        var offset = 0
+        var remaining = bytes.count
         if storage.count < capacity {
-            let room = capacity - storage.count
-            storage.append(contentsOf: bytes.prefix(room))
-            bytes = bytes.dropFirst(room)
-            if bytes.isEmpty { return }
+            let room = min(capacity - storage.count, remaining)
+            storage.append(contentsOf: UnsafeBufferPointer(
+                start: base.assumingMemoryBound(to: UInt8.self),
+                count: room
+            ))
+            offset += room
+            remaining -= room
+            if remaining == 0 { return }
         }
         // Full: the new bytes replace the oldest, wrapping at the end.
-        let first = min(bytes.count, capacity - head)
+        let first = min(remaining, capacity - head)
         storage.withUnsafeMutableBytes { ring in
-            bytes.prefix(first).withUnsafeBytes { ring.baseAddress!.advanced(by: head).copyMemory(from: $0.baseAddress!, byteCount: first) }
-            let rest = bytes.count - first
+            ring.baseAddress!.advanced(by: head).copyMemory(from: base.advanced(by: offset), byteCount: first)
+            let rest = remaining - first
             if rest > 0 {
-                bytes.suffix(rest).withUnsafeBytes { ring.baseAddress!.copyMemory(from: $0.baseAddress!, byteCount: rest) }
+                ring.baseAddress!.copyMemory(from: base.advanced(by: offset + first), byteCount: rest)
             }
         }
-        head = (head + bytes.count) % capacity
+        head = (head + remaining) % capacity
     }
 
     /// The kept bytes, oldest first.

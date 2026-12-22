@@ -12,7 +12,11 @@ jobs:
       - uses: actions/checkout@v5
       - name: Swift version
         run: swift --version
-      - name: Build
+      - name: Build (debug)
         run: swift build
+      - name: Build (release)
+        run: swift build -c release
       - name: Tests
         run: swift test
+      - name: Tests (Thread Sanitizer)
+        run: swift test --sanitize=thread

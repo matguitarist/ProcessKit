@@ -96,6 +96,8 @@ options.cancel = flag                 // a Shell.CancelFlag, for code without a 
 options.disclaimsResponsibility = true
 options.onLine = { line in progress.read(line) }  // stdout lines as they come, on the command's thread
 options.onChunk = { bytes in meter.read(bytes) }  // stdout's raw reads, for progress redrawn with \b (7zz -bsp1)
+options.onStderrLine = { line in errors.read(line) }   // stderr lines separately (when stderr is .capture)
+options.onStderrChunk = { bytes in rawErr.read(bytes) } // stderr raw reads separately (when stderr is .capture)
 options.maxBufferedLines = 1000       // Shell.lines: lines waiting for the loop before the command waits
 options.lineBreaks = .newline         // .any (default) or .newline: a lone \r stays in the line
 options.maxLineLength = 1 << 20       // the default: a longer line comes in pieces of 1 MB; nil for no limit
@@ -145,8 +147,9 @@ let game = try Shell.start(engine.path, arguments,
 game.pid            // its process id and process group
 game.isRunning
 game.stop()         // stdin closed, SIGTERM to the group, SIGKILL after the grace period; output.cancelled
-game.closeInput()   // an .open stdin reads end of file; the command keeps running
-let output = await game.wait()   // or game.waitSync() off the main thread; game.output once it ended
+try game.write("command\n")  // write incremental input when started with input: .open
+game.closeInput()   // an .open stdin reads end of file once queued writes finish; the command keeps running
+let output = await game.wait()   // or await game.wait(stoppingOnCancel: true) / game.waitSync()
 ```
 
 It throws `ShellError.notFound` or `.couldNotStart` when the program can't start. A timeout ends it with
@@ -195,5 +198,7 @@ The environment of other processes is never read.
 ```swift
 Shell.locate("cwebp")       // /opt/homebrew/bin/cwebp, or nil
 Shell.locate("./configure", in: source)   // a relative path starts from the folder given
+Shell.brewExecutable()                    // /opt/homebrew/bin/brew or /usr/local/bin/brew, or nil
+Shell.locateInHomebrew("openssl", formula: "openssl@3")  // checks keg-only opt/<formula>/bin, then bin/sbin
 Shell.standardFolders       // Homebrew (Apple silicon, Intel) and MacPorts
 ```

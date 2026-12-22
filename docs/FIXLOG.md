@@ -63,3 +63,57 @@ Cause: `locate` resolved a relative path against the app's current folder; `opti
 posix_spawn's chdir, after the lookup.
 Fix: `Shell.locate(_:path:in:)` takes the folder, and `Execution.spawn` passes `options.directory`.
 Rule: Resolve a relative program path against the folder the program will run in, never the app's own folder.
+
+## 2026-12-22 Watch loop spammed SIGKILL, missed outputLimit cutoff, and polled at 20 Hz
+
+Symptom: a process ignoring SIGTERM received SIGKILL on every poll iteration; a process past `outputLimit` still
+delivered up to ~1 MB of extra chunks to `onChunk`/`onLine`; idle commands woke the thread every 50 ms.
+Cause: `killAt` was never cleared after firing SIGKILL; `drain` kept reading up to 16 chunks after `truncated`
+became true; the loop used `poll()` + `usleep()` instead of `kqueue`.
+Fix: replaced the loop with `kqueue` (`WatchLoop.swift`: `EVFILT_PROC`/`NOTE_EXIT` with `ESRCH` handling,
+`EVFILT_READ`, `EVFILT_WRITE`, `EVFILT_USER`, exact `timespec`), cleared `killAt = nil` after SIGKILL, sliced
+and stopped stdout immediately when `truncated` becomes true, and avoided per-read `Data` copies.
+Rule: Clear one-shot deadlines once fired, break out of read loops immediately on truncation, and wait on kernel
+events instead of polling.
+
+## 2026-12-22 LineQueue drained buffered lines after cancel and retained consumed strings
+
+Symptom: cancelling a `Shell.lines` task still yielded up to 1,000 buffered lines, and large consumed lines stayed
+in memory until the array compacted at 1,024 entries.
+Cause: `LineQueue.next()` drained `state.lines` before checking cancellation and incremented `state.first` without
+clearing the consumed slot.
+Fix: `LineQueue.cancel()` clears buffered lines and returns `nil` immediately; `next()` clears each consumed slot
+to `""` on dequeue.
+Rule: A bounded queue clears consumed slots immediately and discards unread items on cancellation.
+
+## 2026-12-22 LineSplitter.finish stripped lone \r in .newline mode
+
+Symptom: in `.newline` mode, output ending in `\r` at EOF lost its trailing carriage return.
+Cause: `LineSplitter.finish()` unconditionally stripped a trailing `0x0D` even when `splitsAtCarriageReturn` was
+false.
+Fix: only strip trailing `0x0D` in `finish()` when `splitsAtCarriageReturn` is true.
+Rule: EOF flushing must apply the exact same delimiter rules as streaming reads.
+
+## 2026-12-22 Clean environment leaked host PATH and missing directory truncated output files
+
+Symptom: `inheritsEnvironment: false` without `PATH` still resolved bare tool names from the host `PATH` and
+`standardFolders`; a missing `options.directory` truncated existing `.file` stdout/stderr destinations before
+`posix_spawn` failed; case-different or hard-linked `.file` paths on APFS were opened twice with `O_TRUNC`.
+Cause: `Shell.locate` always fell back to host `PATH` + `standardFolders`; `addchdir_np` was registered after
+`addopen`; `sameFile` only compared raw standardized paths.
+Fix: skip host `PATH` and `standardFolders` when `inheritsEnvironment == false`; register `addchdir_np` before
+`addopen`; compare files with `.fileResourceIdentifierKey` and volume case-sensitivity in `sameFile`; reject
+`stdout: .merged` with `EINVAL`.
+Rule: Validate and order spawn actions so failures never mutate output files, and never leak host environment into
+an isolated run.
+
+## 2026-12-22 ProcessList truncated large pid lists and swallowed empty argv[0]
+
+Symptom: `ProcessList.pids()` could truncate if processes spawned before the second call; `process(_:)` could fail
+with `ENOMEM` mid-exec; an empty `argv[0]` was dropped as padding, pulling the first environment variable into
+`arguments`.
+Cause: `pids()` didn't retry when the buffer filled; `process(_:)` didn't retry on `ENOMEM`; `parse(_:)` dropped
+all NUL bytes after `exec_path` instead of advancing to XNU's 8-byte alignment boundary.
+Fix: retry `pids()` with doubled capacity when full, retry `process(_:)` once on `ENOMEM`, and advance past
+`exec_path + NUL` to the pointer-sized alignment boundary.
+Rule: Parse kernel buffers according to their exact alignment layout rather than skipping runs of NUL bytes.

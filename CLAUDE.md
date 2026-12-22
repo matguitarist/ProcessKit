@@ -12,17 +12,18 @@ Shared rules for how every project is laid out and named:
 
 - `Sources/ProcessKit/` Foundation and Darwin only, macOS only:
   - `Shell.swift`: `run`, `runSync`, `lines`, `locate`, `standardFolders`, `standardPATH`.
-  - `RunningCommand.swift`: `start` and its handle (`pid`, `isRunning`, `stop`, `closeInput`, `wait`, `onEnd`).
+  - `Homebrew.swift`: `homebrewPrefixes`, `brewExecutable`, `locateInHomebrew`.
+  - `RunningCommand.swift`: `start`, `InputError`, and `RunningCommand` (`pid`, `isRunning`, `stop`, `write`, `closeInput`, `wait`, `wait(stoppingOnCancel:)`, `onEnd`).
   - `Options.swift`: `Shell.Options`, `Input`, `Destination`, `LineBreaks`, `CancelFlag`.
   - `Output.swift`: `Shell.Output` and `ShellError`.
-  - `Execution.swift`: posix_spawn and the one poll() loop that reads, writes, and watches the end, the
-    timeout and a stop.
+  - `Spawn.swift`: `posix_spawn`, file actions, `sameFile`, `Descriptors`.
+  - `WatchLoop.swift`: the `kqueue` loop that reads stdout/stderr, writes stdin, and watches exit, timeout and stop with 0 Hz idle wakeups.
   - `ProcessList.swift`: `pids`, `path(of:)`, `snapshot`, `process`, `isAlive`: the processes other programs started.
   - `LineSplitter.swift`: lines at \n, \r\n and a lone \r (or \n and \r\n only), each byte looked at once,
     lines past `maxLineLength` cut between characters.
   - `TailBuffer.swift`: the ring that keeps the end of a stream (`keepsLast`, stderr under `outputLimit`,
     stderr for `lines`).
-  - `LineQueue.swift`: the bounded queue behind `Shell.lines`; when full, `Execution` stops reading stdout.
+  - `LineQueue.swift`: the bounded queue behind `Shell.lines`; when full, `WatchLoop` pauses reading stdout.
 - `docs/FIXLOG.md`: every bug fixed, with the rule it teaches. Read it before changing the loop.
 - `Tests/ProcessKitTests/` Swift Testing, with real commands (/bin/sh, cat, yes, head).
 

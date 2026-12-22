@@ -89,7 +89,7 @@ import Testing
         let text = "one\ntwo\r\nthree\rfour\r\r\nfive é\n\nsix\r"
         let expected: [String] = breaks == .any
             ? ["one", "two", "three", "four", "", "five é", "", "six"]
-            : ["one", "two", "three\rfour\r", "five é", "", "six"]
+            : ["one", "two", "three\rfour\r", "five é", "", "six\r"]
         let bytes = Array(text.utf8)
         for size in 1...bytes.count {
             var splitter = LineSplitter(breaks: breaks)
@@ -170,5 +170,68 @@ import Testing
         let seen = String(decoding: collected.withLock { $0 }, as: UTF8.self)
         #expect(seen.contains("25%"))
         #expect(seen.contains("100%"))
+    }
+
+    @Test func finishPreservesTrailingCarriageReturnOnlyInNewlineMode() {
+        var newline = LineSplitter(breaks: .newline)
+        #expect(newline.feed(Data("abc\r".utf8)) == [])
+        #expect(newline.finish() == "abc\r")
+
+        var loneNewline = LineSplitter(breaks: .newline)
+        #expect(loneNewline.feed(Data("\r".utf8)) == [])
+        #expect(loneNewline.finish() == "\r")
+
+        var any = LineSplitter(breaks: .any)
+        #expect(any.feed(Data("abc\r".utf8)) == [])
+        #expect(any.finish() == "abc")
+
+        var loneAny = LineSplitter(breaks: .any)
+        #expect(loneAny.feed(Data("\r".utf8)) == [])
+        #expect(loneAny.finish() == nil)
+    }
+}
+
+@Suite struct LineQueueTests {
+    @Test func cancellingTerminatesImmediatelyWithoutDrainingBufferedLines() async throws {
+        let stop = Shell.CancelFlag()
+        let queue = LineQueue(limit: 1000, stop: stop)
+        for index in 0..<500 {
+            queue.push("line \(index)")
+        }
+        #expect(try await queue.next() == "line 0")
+        queue.cancel()
+        // Must return nil at once instead of draining the remaining 499 buffered lines.
+        #expect(try await queue.next() == nil)
+        #expect(queue.debugSlots.isEmpty)
+    }
+
+    @Test func dequeuingClearsConsumedSlotsImmediately() async throws {
+        let stop = Shell.CancelFlag()
+        let queue = LineQueue(limit: 1000, stop: stop)
+        let big = String(repeating: "x", count: 8192)
+        queue.push(big)
+        queue.push("second")
+        #expect(try await queue.next() == big)
+        // Slot 0 must be cleared to "" rather than retaining the 8 KB string until compaction.
+        #expect(queue.debugSlots.first == "")
+        #expect(try await queue.next() == "second")
+        #expect(queue.debugSlots == ["", ""])
+    }
+
+    @Test func cancellingShellLinesWithBufferedLinesStopsImmediately() async throws {
+        let task = Task {
+            var count = 0
+            for try await _ in Shell.lines("/usr/bin/yes", options: Shell.Options(maxBufferedLines: 200)) {
+                count += 1
+                if count == 1 {
+                    // Let the queue fill to 200 buffered lines, then cancel.
+                    try? await Task.sleep(for: .milliseconds(100))
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            }
+            return count
+        }
+        let count = try await task.value
+        #expect(count == 1)
     }
 }

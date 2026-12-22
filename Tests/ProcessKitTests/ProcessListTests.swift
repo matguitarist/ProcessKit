@@ -26,13 +26,42 @@ struct ProcessListTests {
     }
 
     @Test func anEmptyArgumentNeverPullsInTheEnvironment() throws {
+        // XNU pads exec_path + NUL ("/bin/x\0" = 7 bytes) to an 8-byte boundary (1 padding NUL).
         var bytes = withUnsafeBytes(of: Int32(3)) { Array($0) }
-        bytes += Array("/bin/x\0\0\0\0x\0\0b\0SECRET=1\0".utf8)
+        bytes += Array("/bin/x\0\0x\0\0b\0SECRET=1\0".utf8)
         let parsed = try #require(ProcessList.parse(bytes[...]))
         #expect(parsed.path == "/bin/x" && parsed.arguments == ["x", "", "b"])
         // Cut short: what could be read, never a crash.
         #expect(ProcessList.parse(bytes.prefix(12))?.arguments == ["x"] || ProcessList.parse(bytes.prefix(12))?.arguments == [])
         #expect(ProcessList.parse(bytes.prefix(4)) == nil)
+    }
+
+    @Test func preservesEmptyArgv0WithoutPullingInEnvironment() throws {
+        // "/bin/sleep\0" is 11 bytes -> 5 padding NULs to reach 16 bytes -> "\0" is empty argv[0].
+        var bytes = withUnsafeBytes(of: Int32(2)) { Array($0) }
+        bytes += Array("/bin/sleep\0\0\0\0\0\0\0arg1\0SECRET=1\0".utf8)
+        let parsed = try #require(ProcessList.parse(bytes[...]))
+        #expect(parsed.path == "/bin/sleep")
+        #expect(parsed.arguments == ["", "arg1"])
+    }
+
+    @Test func liveProcessWithEmptyArgv0PreservesIt() async throws {
+        var pid: pid_t = 0
+        let argv: [UnsafeMutablePointer<CChar>?] = [strdup(""), strdup("30"), nil]
+        defer { for p in argv { free(p) } }
+        let envp: [UnsafeMutablePointer<CChar>?] = [strdup("SECRET=1"), nil]
+        defer { for p in envp { free(p) } }
+        let result = posix_spawn(&pid, "/bin/sleep", nil, nil, argv, envp)
+        try #require(result == 0)
+        defer {
+            kill(pid, SIGKILL)
+            var st: Int32 = 0
+            _ = waitpid(pid, &st, 0)
+        }
+        #expect(await eventually { ProcessList.process(pid)?.arguments == ["", "30"] })
+        let info = try #require(ProcessList.process(pid))
+        #expect(info.path == "/bin/sleep")
+        #expect(info.arguments == ["", "30"])
     }
 
     @Test func knowsWhenAProcessHasEnded() async throws {

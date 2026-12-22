@@ -99,6 +99,7 @@ public enum Shell {
             }
             var execution = Execution(tool: tool, arguments: arguments, options: streaming, stop: stop, keepsStdout: false)
             execution.pausesStdout = { queue.isFull }
+            execution.lineQueue = queue
             let final = execution
             Thread.detachNewThread {
                 do {
@@ -119,11 +120,11 @@ public enum Shell {
         return AsyncThrowingStream { try await owner.queue.next() }
     }
 
-    /// `lines` reads stdout's pipe: a stdout sent to a file or /dev/null would give no line at all.
+    /// `lines` reads stdout's pipe: a stdout sent to a file, /dev/null or `.merged` would give no line at all.
     private static func readsStdout(_ options: Options) -> Bool {
         switch options.stdout {
-        case .capture, .merged: true
-        case .discard, .file: false
+        case .capture: true
+        case .discard, .file, .merged: false
         }
     }
 
@@ -134,6 +135,10 @@ public enum Shell {
     /// - Parameter directory: the folder a relative path (`./configure`, `bin/tool`) starts from, the
     ///   command's `options.directory`; nil: the app's current folder.
     public static func locate(_ tool: String, path: String? = nil, in directory: URL? = nil) -> URL? {
+        locate(tool, path: path, in: directory, includeStandardFolders: true)
+    }
+
+    static func locate(_ tool: String, path: String?, in directory: URL?, includeStandardFolders: Bool) -> URL? {
         if tool.contains("/") {
             let expanded = (tool as NSString).expandingTildeInPath
             var url = URL(fileURLWithPath: expanded)
@@ -145,12 +150,22 @@ public enum Shell {
             return isExecutableFile(url) ? url : nil
         }
         guard !tool.isEmpty else { return nil }
-        let searchPath = path ?? ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
-        let folders = searchPath.split(separator: ":").map { URL(fileURLWithPath: String($0), isDirectory: true) } + standardFolders
+        let searchPath: String
+        if includeStandardFolders {
+            searchPath = path ?? ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+        } else {
+            // Clean environment (`inheritsEnvironment == false`): never leak host PATH or standardFolders.
+            guard let explicit = path else { return nil }
+            searchPath = explicit
+        }
+        var folders = searchPath.split(separator: ":").map { URL(fileURLWithPath: String($0), isDirectory: true) }
+        if includeStandardFolders {
+            folders += standardFolders
+        }
         return folders.lazy.map { $0.appending(path: tool) }.first(where: isExecutableFile)
     }
 
-    private static func isExecutableFile(_ url: URL) -> Bool {
+    static func isExecutableFile(_ url: URL) -> Bool {
         var isFolder: ObjCBool = false
         return FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) && !isFolder.boolValue
             && FileManager.default.isExecutableFile(atPath: url.path)

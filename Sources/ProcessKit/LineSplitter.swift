@@ -24,7 +24,13 @@ struct LineSplitter {
     }
 
     mutating func feed(_ data: Data) -> [String] {
-        buffer.append(contentsOf: data)
+        data.withUnsafeBytes { feed($0) }
+    }
+
+    mutating func feed(_ bytes: UnsafeRawBufferPointer) -> [String] {
+        if !bytes.isEmpty {
+            buffer.append(contentsOf: bytes)
+        }
         var lines: [String] = []
         var index = scanned
         while index < buffer.count {
@@ -66,7 +72,7 @@ struct LineSplitter {
         buffer = []
         start = 0
         scanned = 0
-        if rest.last == 0x0D { rest.removeLast() }
+        if splitsAtCarriageReturn, rest.last == 0x0D { rest.removeLast() }
         return rest.isEmpty ? nil : String(decoding: rest, as: UTF8.self)
     }
 

@@ -40,12 +40,20 @@ extension Shell {
         /// Called with each line of stdout as it comes (and of stderr when it is `.merged`), on a thread of
         /// the command's own. Lines end at \n, \r\n or a lone \r (progress lines); the ending is left out.
         public var onLine: (@Sendable (String) -> Void)?
-        /// Where `onLine` and `Shell.lines` end a line: `.any` (\n, \r\n or a lone \r) or `.newline`
-        /// (\n or \r\n only, for output whose \r belongs inside a line, like Docker's or brew's progress).
+        /// Called with each raw chunk of stderr as it arrives (when stderr is `.capture`), on a thread of
+        /// the command's own. Not called when stderr is `.merged` (it goes to `onChunk` then).
+        public var onStderrChunk: (@Sendable (Data) -> Void)?
+        /// Called with each line of stderr as it comes (when stderr is `.capture`), on a thread of the
+        /// command's own. Uses `lineBreaks` and `maxLineLength`. Not called when stderr is `.merged`
+        /// (it goes to `onLine` then).
+        public var onStderrLine: (@Sendable (String) -> Void)?
+        /// Where `onLine`, `onStderrLine` and `Shell.lines` end a line: `.any` (\n, \r\n or a lone \r) or
+        /// `.newline` (\n or \r\n only, for output whose \r belongs inside a line, like Docker's or brew's
+        /// progress).
         public var lineBreaks: LineBreaks
-        /// The longest line `onLine` and `Shell.lines` give, in bytes (1 MB by default): a longer one (a program
-        /// that never writes a line break) comes in pieces of at most this length, cut between characters.
-        /// Nil: no limit, and a line with no break is held in memory whole.
+        /// The longest line `onLine`, `onStderrLine` and `Shell.lines` give, in bytes (1 MB by default): a
+        /// longer one (a program that never writes a line break) comes in pieces of at most this length, cut
+        /// between characters. Nil: no limit, and a line with no break is held in memory whole.
         public var maxLineLength: Int?
         /// `Shell.lines` only: how many lines may wait for the loop to take them. When it falls that far
         /// behind, the command's stdout isn't read until it catches up, so the command waits instead of the
@@ -74,6 +82,8 @@ extension Shell {
             disclaimsResponsibility: Bool = false,
             onChunk: (@Sendable (Data) -> Void)? = nil,
             onLine: (@Sendable (String) -> Void)? = nil,
+            onStderrChunk: (@Sendable (Data) -> Void)? = nil,
+            onStderrLine: (@Sendable (String) -> Void)? = nil,
             lineBreaks: LineBreaks = .any,
             returnsOutputWhenCancelled: Bool = false,
             readsBackStderr: Bool = false,
@@ -94,6 +104,8 @@ extension Shell {
             self.disclaimsResponsibility = disclaimsResponsibility
             self.onChunk = onChunk
             self.onLine = onLine
+            self.onStderrChunk = onStderrChunk
+            self.onStderrLine = onStderrLine
             self.lineBreaks = lineBreaks
             self.returnsOutputWhenCancelled = returnsOutputWhenCancelled
             self.readsBackStderr = readsBackStderr
@@ -118,7 +130,8 @@ extension Shell {
         case data(Data)
         case file(URL)
         /// A pipe held open until the command ends or is stopped, when it is closed first. For ssh: the
-        /// remote side sees its channel close and ends too.
+        /// remote side sees its channel close and ends too. With `Shell.start`, `write(_:)` sends input
+        /// while the command runs.
         case open
     }
 
@@ -131,15 +144,48 @@ extension Shell {
         /// Written to a file, created or emptied first. Nothing is held in memory. The same file for stdout
         /// and stderr is opened once and shared, as `.merged` would.
         case file(URL)
-        /// stderr only: the same pipe or file as stdout.
+        /// stderr only: the same pipe or file as stdout. Passing `.merged` as `stdout` throws
+        /// `ShellError.couldNotStart(_, code: EINVAL)`.
         case merged
     }
 
     /// Stops a command from any thread. One flag can stop several commands.
     public final class CancelFlag: Sendable {
-        private let state = OSAllocatedUnfairLock(initialState: false)
+        private struct State {
+            var cancelled = false
+            var nextToken: UInt64 = 1
+            var wakeups: [UInt64: @Sendable () -> Void] = [:]
+        }
+        private let state = OSAllocatedUnfairLock(initialState: State())
         public init() {}
-        public func cancel() { state.withLock { $0 = true } }
-        public var isCancelled: Bool { state.withLock { $0 } }
+
+        public func cancel() {
+            let wakeups = state.withLock { state -> [@Sendable () -> Void] in
+                state.cancelled = true
+                let list = Array(state.wakeups.values)
+                state.wakeups.removeAll()
+                return list
+            }
+            for wake in wakeups { wake() }
+        }
+
+        public var isCancelled: Bool { state.withLock { $0.cancelled } }
+
+        func addWakeup(_ wake: @escaping @Sendable () -> Void) -> UInt64 {
+            let (token, alreadyCancelled) = state.withLock { state -> (UInt64, Bool) in
+                if state.cancelled { return (0, true) }
+                let token = state.nextToken
+                state.nextToken &+= 1
+                state.wakeups[token] = wake
+                return (token, false)
+            }
+            if alreadyCancelled { wake() }
+            return token
+        }
+
+        func removeWakeup(_ token: UInt64) {
+            guard token != 0 else { return }
+            state.withLock { _ = $0.wakeups.removeValue(forKey: token) }
+        }
     }
 }
