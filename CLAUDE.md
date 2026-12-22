@@ -17,6 +17,7 @@ Shared rules for how every project is laid out and named:
   - `Output.swift`: `Shell.Output` and `ShellError`.
   - `Execution.swift`: posix_spawn and the one poll() loop that reads, writes, and watches the end, the
     timeout and a stop.
+  - `ProcessList.swift`: `pids`, `path(of:)`, `snapshot`, `process`, `isAlive`: the processes other programs started.
   - `LineSplitter.swift`: lines at \n, \r\n and a lone \r (or \n and \r\n only), each byte looked at once,
     lines past `maxLineLength` cut between characters.
   - `TailBuffer.swift`: the ring that keeps the end of a stream (`keepsLast`, stderr under `outputLimit`,

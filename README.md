@@ -178,6 +178,18 @@ try Shell.runSync("/usr/bin/tar", ["-xf", archive.path], options: Shell.Options(
 
 It blocks the calling thread: never the main thread for anything slow.
 
+## See what runs
+
+```swift
+let running = await ProcessList.snapshot()      // this person's processes: pid, path, arguments
+running.contains { $0.path.hasPrefix(gameFolder.path) }
+ProcessList.pids()                              // every process, the system's too
+ProcessList.path(of: pid)                       // the program's full path
+ProcessList.isAlive(pid)                        // next to free: follow a process with this, not with snapshots
+```
+
+The environment of other processes is never read.
+
 ## Find a tool
 
 ```swift
