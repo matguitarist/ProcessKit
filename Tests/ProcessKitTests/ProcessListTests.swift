@@ -15,7 +15,8 @@ struct ProcessListTests {
     }
 
     @Test func readsAProgramAndItsArguments() async throws {
-        let command = try Shell.start("/bin/sh", ["-c", "sleep 30; :", "", "été", "last"])
+        // Not /bin/sh: it replaces itself with /bin/bash just after it starts, so its path changes between two reads.
+        let command = try Shell.start("/bin/bash", ["-c", "sleep 30; :", "", "été", "last"])
         defer { command.stop() }
         #expect(await eventually { ProcessList.process(command.pid)?.arguments.last == "last" })
         let process = try #require(ProcessList.process(command.pid))
