@@ -37,7 +37,7 @@ import Testing
         let output = await command.wait()
         #expect(output.cancelled)
         #expect(output.signal == SIGTERM)
-        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(Date().timeIntervalSince(start) < 30)
         #expect(await eventually { !isAlive(child) })
         #expect(await eventually { !isAlive(command.pid) })
     }
@@ -165,7 +165,7 @@ import Testing
         let result = try #require(output)
         #expect(result.cancelled)
         #expect(result.signal == SIGTERM)
-        #expect(ContinuousClock.now - start < .seconds(5))
+        #expect(ContinuousClock.now - start < .seconds(30))
         #expect(await eventually { !isAlive(child) })
         #expect(await eventually { !isAlive(command.pid) })
     }

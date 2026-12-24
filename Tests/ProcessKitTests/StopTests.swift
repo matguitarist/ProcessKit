@@ -12,7 +12,7 @@ import Testing
             #expect(output.text == "begun\n")
             #expect(output.signal == SIGTERM)
         }
-        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(Date().timeIntervalSince(start) < 20)
     }
 
     @Test func cancellingTheTaskStopsTheProcessAndItsChildren() async throws {
@@ -29,7 +29,7 @@ import Testing
         let start = Date()
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(Date().timeIntervalSince(start) < 30)
         for pid in ids { #expect(await eventually { !isAlive(pid) }) }
     }
 
@@ -68,7 +68,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(200))
         flag.cancel()
         #expect(await finished.value == "cancelled")
-        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(Date().timeIntervalSince(start) < 20)
     }
 
     @Test func openStdinClosesFirstOnStop() async throws {

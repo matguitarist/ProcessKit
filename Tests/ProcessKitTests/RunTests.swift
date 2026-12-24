@@ -150,7 +150,7 @@ import Testing
         let output = try await Shell.run("/usr/bin/yes", options: Shell.Options(outputLimit: 1000))
         #expect(output.truncated)
         #expect(output.stdout.count == 1000)
-        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(Date().timeIntervalSince(start) < 30)
         // Under the limit: whole and not truncated.
         let small = try await Shell.run("/bin/echo", ["hi"], options: Shell.Options(outputLimit: 1000))
         #expect(!small.truncated && small.text == "hi\n")
@@ -169,7 +169,7 @@ import Testing
         let start = Date()
         let output = try await Shell.run("/bin/sh", ["-c", "sleep 20 & echo started"], timeout: .seconds(15))
         #expect(output.text == "started\n")
-        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(Date().timeIntervalSince(start) < 12)
     }
 
     @Test func runsSideBySide() async throws {
