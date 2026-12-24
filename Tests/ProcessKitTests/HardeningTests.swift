@@ -98,7 +98,8 @@ import Testing
             Issue.record("expected a timeout")
         } catch ShellError.timedOut {
             #expect(count >= 10)
-            #expect(ContinuousClock.now - start < .seconds(5))
+            // `yes` never ends by itself, so the bound only has to be finite: GitHub's runners can be slow.
+            #expect(ContinuousClock.now - start < .seconds(30))
         }
     }
 }

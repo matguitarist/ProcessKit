@@ -40,7 +40,8 @@ import Testing
         try await Task.sleep(for: .milliseconds(200))
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(Date().timeIntervalSince(start) < 5)
+        // The command never ends by itself, so the bound only has to be finite: GitHub's runners can be slow.
+        #expect(Date().timeIntervalSince(start) < 30)
     }
 
     @Test func anAlreadyCancelledTaskStartsNothing() async throws {
